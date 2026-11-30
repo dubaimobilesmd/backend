@@ -85,12 +85,22 @@ router.post('/', permit('admin', 'manager', 'cashier'), async (req, res, next) =
         }
       }
 
+      const origLine = sale.items.find(l => 
+        (item.saleItemId && String(l._id) === String(item.saleItemId)) ||
+        (prId && String(l.product) === String(prId)) ||
+        (pId && String(l.phoneUnit) === String(pId)) ||
+        (item.name && l.name === item.name)
+      );
+      const unitCost = Number(origLine?.cost || item.cost || 0);
+
       processedItems.push({
         saleItemId: mongoose.isValidObjectId(item.saleItemId) ? item.saleItemId : undefined,
         product: mongoose.isValidObjectId(prId) ? prId : undefined,
         phoneUnit: mongoose.isValidObjectId(pId) ? pId : undefined,
         name: item.name,
         quantity: qty,
+        unitPrice: unitP,
+        cost: unitCost * qty,
         amount: lineVal,
         restock: item.restock !== false,
         reason: item.reason || 'Customer return / exchange',
@@ -258,7 +268,29 @@ router.post('/', permit('admin', 'manager', 'cashier'), async (req, res, next) =
       });
     }
 
-    sale.status = 'partially_returned';
+    // Adjust original sale items, total, and balance
+    for (const item of validItems) {
+      const line = sale.items.find(l => 
+        (item.saleItemId && String(l._id) === String(item.saleItemId)) ||
+        (item.product && String(l.product) === String(item.product)) ||
+        (item.phoneUnit && String(l.phoneUnit) === String(item.phoneUnit)) ||
+        (item.name && l.name === item.name)
+      );
+      if (line) {
+        line.quantity = Math.max(0, (line.quantity || 1) - (Number(item.quantity) || 1));
+        line.total = Math.max(0, line.quantity * (line.unitPrice || 0) - (line.discount || 0));
+      }
+    }
+    // Recompute sale totals
+    sale.subtotal = sale.items.reduce((s, l) => s + (l.total || 0), 0);
+    sale.total = Math.max(0, sale.subtotal - (sale.discount || 0) + (sale.tax || 0));
+    // For both refund AND exchange: original sale.paid must reflect only remaining items.
+    // Exchange creates a separate EX- invoice for the new item — so original paid reduces fully.
+    sale.paid = Math.min(sale.total, Math.max(0, (sale.paid || 0) - totalReturnedValue));
+    sale.balance = Math.max(0, sale.total - sale.paid);
+
+    const allZero = sale.items.every(l => (l.quantity || 0) === 0);
+    sale.status = allZero ? 'returned' : 'partially_returned';
     await sale.save();
 
     await AuditLog.create({

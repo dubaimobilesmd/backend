@@ -16,5 +16,70 @@ for(const [path,Model] of Object.entries(resources)){
 router.get('/settings',async(req,res,next)=>{try{const items=await Setting.find();res.json({items});}catch(e){next(e)}});
 router.put('/settings',allow('admin'),async(req,res,next)=>{try{const entries=Object.entries(req.body||{});const items=await Promise.all(entries.map(([key,value])=>Setting.findOneAndUpdate({key},{key,value},{upsert:true,new:true,setDefaultsOnInsert:true})));res.json({items});}catch(e){next(e)}});
 router.get('/ledgers/:type/:id',async(req,res,next)=>{try{const items=await LedgerEntry.find({accountType:req.params.type,accountId:req.params.id}).sort({date:1});res.json({items});}catch(e){next(e)}});
-router.get('/reports/summary',guard('reports','read'),async(req,res,next)=>{try{const from=req.query.from?new Date(req.query.from):new Date(new Date().getFullYear(),new Date().getMonth(),1);const to=req.query.to?new Date(req.query.to):new Date();to.setHours(23,59,59,999);const [sales,purchases,expenses,receivables,payables,stock]=await Promise.all([Sale.aggregate([{$match:{status:'posted',createdAt:{$gte:from,$lte:to}}},{$group:{_id:null,revenue:{$sum:'$total'},paid:{$sum:'$paid'},cost:{$sum:{$sum:'$items.cost'}},count:{$sum:1}}}]),Purchase.aggregate([{$match:{createdAt:{$gte:from,$lte:to}}},{$group:{_id:null,total:{$sum:'$subtotal'},paid:{$sum:'$paid'}}}]),Expense.aggregate([{$match:{date:{$gte:from,$lte:to}}},{$group:{_id:null,total:{$sum:'$amount'}}}]),Sale.aggregate([{$match:{status:'posted',balance:{$gt:0}}},{$group:{_id:null,total:{$sum:'$balance'}}}]),Purchase.aggregate([{$match:{balance:{$gt:0}}},{$group:{_id:null,total:{$sum:'$balance'}}}]),Product.aggregate([{$match:{active:true}},{$group:{_id:null,units:{$sum:'$quantity'},value:{$sum:{$multiply:['$quantity','$cost']}}}}])]);const s=sales[0]||{};res.json({sales:s.revenue||0,paid:s.paid||0,cost:s.cost||0,grossProfit:(s.revenue||0)-(s.cost||0),expenses:expenses[0]?.total||0,netProfit:(s.revenue||0)-(s.cost||0)-(expenses[0]?.total||0),invoiceCount:s.count||0,purchases:purchases[0]?.total||0,receivables:receivables[0]?.total||0,payables:payables[0]?.total||0,stockUnits:stock[0]?.units||0,stockValue:stock[0]?.value||0});}catch(e){next(e)}});
+router.get('/reports/summary',guard('reports','read'),async(req,res,next)=>{try{const from=req.query.from?new Date(req.query.from):new Date(new Date().getFullYear(),new Date().getMonth(),1);const to=req.query.to?new Date(req.query.to):new Date();to.setHours(23,59,59,999);const [sales,purchases,expenses,receivables,payables,productStock,phoneStock]=await Promise.all([
+  Sale.aggregate([
+    { $match: { status: { $in: ['posted', 'partially_returned'] }, createdAt: { $gte: from, $lte: to } } },
+    { $group: {
+        _id: null,
+        revenue: { $sum: '$total' },
+        paid: { $sum: '$paid' },
+        cost: { $sum: { $sum: {
+          $map: {
+            input: '$items',
+            as: 'it',
+            in: { $multiply: [{ $ifNull: ['$$it.cost', 0] }, { $ifNull: ['$$it.quantity', 1] }] }
+          }
+        }}},
+        count: { $sum: 1 }
+    }}
+  ]),
+  Purchase.aggregate([
+    { $match: { createdAt: { $gte: from, $lte: to } } },
+    { $group: { _id: null, total: { $sum: '$subtotal' }, paid: { $sum: '$paid' } } }
+  ]),
+  Expense.aggregate([
+    { $match: { date: { $gte: from, $lte: to } } },
+    { $group: { _id: null, total: { $sum: '$amount' } } }
+  ]),
+  Sale.aggregate([
+    { $match: { status: { $in: ['posted', 'partially_returned'] }, balance: { $gt: 0 } } },
+    { $group: { _id: null, total: { $sum: '$balance' } } }
+  ]),
+  Purchase.aggregate([
+    { $match: { balance: { $gt: 0 } } },
+    { $group: { _id: null, total: { $sum: '$balance' } } }
+  ]),
+  Product.aggregate([
+    { $match: { active: true } },
+    { $group: { _id: null, units: { $sum: '$quantity' }, value: { $sum: { $multiply: ['$quantity', '$cost'] } } } }
+  ]),
+  PhoneUnit.aggregate([
+    { $match: { status: 'in_stock' } },
+    { $group: { _id: null, units: { $sum: 1 }, value: { $sum: '$cost' } } }
+  ])
+]);
+const s=sales[0]||{};
+const netRevenue=Math.max(0, s.revenue || 0);
+const netPaid=Math.max(0, s.paid || 0);
+const netCost=Math.max(0, s.cost || 0);
+const grossProfit=Math.max(0, netRevenue - netCost);
+const totalExp=expenses[0]?.total||0;
+const netProfit=grossProfit - totalExp;
+const totalStockUnits=(productStock[0]?.units||0)+(phoneStock[0]?.units||0);
+const totalStockVal=(productStock[0]?.value||0)+(phoneStock[0]?.value||0);
+
+res.json({
+  sales:netRevenue,
+  paid:netPaid,
+  cost:netCost,
+  grossProfit,
+  expenses:totalExp,
+  netProfit,
+  invoiceCount:s.count||0,
+  purchases:purchases[0]?.total||0,
+  receivables:receivables[0]?.total||0,
+  payables:payables[0]?.total||0,
+  stockUnits:totalStockUnits,
+  stockValue:totalStockVal
+});}catch(e){next(e)}});
 export default router;

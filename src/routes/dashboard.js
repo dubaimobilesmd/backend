@@ -35,25 +35,37 @@ router.get('/',(req,res,next)=>{
       refundsTodayData,
       refundsMonthData
     ] = await Promise.all([
-      // Today Sales & Cost
+      // Today Sales & Cost: Only non-void sales
       Sale.aggregate([
-        { $match: { status: 'posted', createdAt: { $gte: todayStart, $lte: todayEnd } } },
+        { $match: { status: { $in: ['posted', 'partially_returned'] }, createdAt: { $gte: todayStart, $lte: todayEnd } } },
         { $group: {
             _id: null,
             total: { $sum: '$total' },
             paid: { $sum: '$paid' },
-            cost: { $sum: { $sum: '$items.cost' } },
+            cost: { $sum: { $sum: {
+              $map: {
+                input: '$items',
+                as: 'it',
+                in: { $multiply: [{ $ifNull: ['$$it.cost', 0] }, { $ifNull: ['$$it.quantity', 1] }] }
+              }
+            }}},
             count: { $sum: 1 }
         }}
       ]),
-      // Month Sales & Cost
+      // Month Sales & Cost: Only non-void sales
       Sale.aggregate([
-        { $match: { status: 'posted', createdAt: { $gte: monthStart, $lte: monthEnd } } },
+        { $match: { status: { $in: ['posted', 'partially_returned'] }, createdAt: { $gte: monthStart, $lte: monthEnd } } },
         { $group: {
             _id: null,
             total: { $sum: '$total' },
             paid: { $sum: '$paid' },
-            cost: { $sum: { $sum: '$items.cost' } },
+            cost: { $sum: { $sum: {
+              $map: {
+                input: '$items',
+                as: 'it',
+                in: { $multiply: [{ $ifNull: ['$$it.cost', 0] }, { $ifNull: ['$$it.quantity', 1] }] }
+              }
+            }}},
             count: { $sum: 1 }
         }}
       ]),
@@ -73,7 +85,7 @@ router.get('/',(req,res,next)=>{
       Product.find({ active: true, $expr: { $lte: ['$quantity', '$minStock'] } }).limit(6).select('name quantity minStock sku price'),
       PhoneUnit.countDocuments({ status: 'in_stock' }),
       RepairJob.countDocuments({ status: { $nin: ['delivered', 'cancelled'] } }),
-      Sale.find({ status: 'posted' }).populate('customer', 'name').sort({ createdAt: -1 }).limit(6).select('invoiceNo total paid balance status createdAt customer'),
+      Sale.find({ status: { $in: ['posted', 'partially_returned'] } }).populate('customer', 'name').sort({ createdAt: -1 }).limit(6).select('invoiceNo total paid balance status createdAt customer'),
       // Total Product Quantity & Inventory Worth
       Product.aggregate([
         { $match: { active: true } },
@@ -84,15 +96,23 @@ router.get('/',(req,res,next)=>{
         { $match: { status: 'in_stock' } },
         { $group: { _id: null, totalWorth: { $sum: '$cost' } } }
       ]),
-      // Today Refunds
+      // Today Returns: Total refunded value & returned items cost
       ReturnRecord.aggregate([
         { $match: { createdAt: { $gte: todayStart, $lte: todayEnd } } },
-        { $group: { _id: null, totalRefund: { $sum: '$refundAmount' } } }
+        { $group: {
+            _id: null,
+            totalRefund: { $sum: '$refundAmount' },
+            totalReturnedCost: { $sum: { $sum: '$items.cost' } }
+        }}
       ]),
-      // Month Refunds
+      // Month Returns: Total refunded value & returned items cost
       ReturnRecord.aggregate([
         { $match: { createdAt: { $gte: monthStart, $lte: monthEnd } } },
-        { $group: { _id: null, totalRefund: { $sum: '$refundAmount' } } }
+        { $group: {
+            _id: null,
+            totalRefund: { $sum: '$refundAmount' },
+            totalReturnedCost: { $sum: { $sum: '$items.cost' } }
+        }}
       ])
     ]);
 
@@ -101,15 +121,27 @@ router.get('/',(req,res,next)=>{
     const expToday = expensesTodayData[0]?.total || 0;
     const expMonth = expensesMonthData[0]?.total || 0;
     const refundsToday = refundsTodayData[0]?.totalRefund || 0;
+    const returnedCostToday = refundsTodayData[0]?.totalReturnedCost || 0;
     const refundsMonth = refundsMonthData[0]?.totalRefund || 0;
+    const returnedCostMonth = refundsMonthData[0]?.totalReturnedCost || 0;
 
-    const netSalesToday = Math.max(0, sToday.total - refundsToday);
-    const netSalesMonth = Math.max(0, sMonth.total - refundsMonth);
+    // Net Sales & Cash: Since original sale total is already reduced by returned line total,
+    // sToday.total and sToday.paid already reflect the exact adjusted sale revenue!
+    // But for direct refund records (not exchanges), if sale was not updated or for cash refunds out:
+    const netSalesToday = Math.max(0, sToday.total);
+    const netSalesMonth = Math.max(0, sMonth.total);
 
-    const todayGrossProfit = Math.max(0, netSalesToday - sToday.cost);
+    // Adjusted COGS
+    const netCostToday = Math.max(0, sToday.cost);
+    const netCostMonth = Math.max(0, sMonth.cost);
+
+    // Cash Collected Today
+    const netPaidToday = Math.max(0, sToday.paid);
+
+    const todayGrossProfit = Math.max(0, netSalesToday - netCostToday);
     const todayNetProfit = todayGrossProfit - expToday;
 
-    const monthGrossProfit = Math.max(0, netSalesMonth - sMonth.cost);
+    const monthGrossProfit = Math.max(0, netSalesMonth - netCostMonth);
     const monthNetProfit = monthGrossProfit - expMonth;
 
     const totalStockQty = (productStockValuation[0]?.totalQty || 0) + phonesInStock;
@@ -119,6 +151,8 @@ router.get('/',(req,res,next)=>{
       salesToday: {
         ...sToday,
         total: netSalesToday,
+        paid: netPaidToday,
+        cost: netCostToday,
         refundsToday
       },
       todayProfit: {
