@@ -45,7 +45,7 @@ router.post('/factory-reset',protect,async(req,res,next)=>{
     if(!valid)return res.status(401).json({message:'Incorrect admin password'});
 
     // Import models to delete data
-    const {Product,PhoneUnit,Customer,Supplier,Sale,Purchase,Payment,Expense,StockMovement,AuditLog,RepairJob,UsedPhoneAcquisition,ReturnRecord,LedgerEntry,Account,CashSession,WarrantyClaim,Notification,InstallmentPlan}=await import('../models/index.js');
+    const {Product,PhoneUnit,Customer,Supplier,Sale,Purchase,Payment,Expense,StockMovement,AuditLog,RepairJob,UsedPhoneAcquisition,ReturnRecord,LedgerEntry,Account,CashSession,WarrantyClaim,Notification,InstallmentPlan,Setting}=await import('../models/index.js');
 
     await Promise.all([
       Product.deleteMany({}),
@@ -66,7 +66,8 @@ router.post('/factory-reset',protect,async(req,res,next)=>{
       CashSession.deleteMany({}),
       WarrantyClaim.deleteMany({}),
       Notification.deleteMany({}),
-      InstallmentPlan.deleteMany({})
+      InstallmentPlan.deleteMany({}),
+      Setting.deleteMany({ key: 'invoice_counter' })
     ]);
 
     // Keep admin, delete non-admin staff

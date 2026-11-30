@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
-import { ReturnRecord, Sale, Product, PhoneUnit, StockMovement, Payment, LedgerEntry, AuditLog } from '../models/index.js';
+import { ReturnRecord, Sale, Product, PhoneUnit, StockMovement, Payment, LedgerEntry, AuditLog, Setting } from '../models/index.js';
 import { protect } from '../middleware/auth.js';
 
 const router = Router();
@@ -164,7 +164,13 @@ router.post('/', permit('admin', 'manager', 'cashier'), async (req, res, next) =
       // Automatically post a Sale transaction for the new exchange item (e.g. Rs. 350)
       // Paid via exchange credit + cash diff
       if (exchangeNewItemPrice > 0) {
-        const exchangeInvoiceNo = `EX-${Date.now().toString().slice(-7)}`;
+        const exCounterDoc = await Setting.findOneAndUpdate(
+          { key: 'invoice_counter' },
+          { $inc: { value: 1 } },
+          { new: true, upsert: true }
+        );
+        const exSeqNum = exCounterDoc.value || 1;
+        const exchangeInvoiceNo = `EX-${String(exSeqNum).padStart(4, '0')}`;
         createdExchangeSale = await Sale.create({
           invoiceNo: exchangeInvoiceNo,
           customer: mongoose.isValidObjectId(sale.customer) ? sale.customer : undefined,
