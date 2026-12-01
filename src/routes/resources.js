@@ -42,7 +42,7 @@ router.put('/settings',allow('admin'),async(req,res,next)=>{try{const entries=Ob
 router.get('/ledgers/:type/:id',async(req,res,next)=>{try{const items=await LedgerEntry.find({accountType:req.params.type,accountId:req.params.id}).sort({date:1});res.json({items});}catch(e){next(e)}});
 router.get('/reports/summary',guard('reports','read'),async(req,res,next)=>{try{const from=req.query.from?new Date(req.query.from):new Date(new Date().getFullYear(),new Date().getMonth(),1);const to=req.query.to?new Date(req.query.to):new Date();to.setHours(23,59,59,999);const [sales,purchases,expenses,receivables,payables,productStock,phoneStock]=await Promise.all([
   Sale.aggregate([
-    { $match: { status: { $in: ['posted', 'partially_returned'] }, createdAt: { $gte: from, $lte: to } } },
+    { $match: { status: { $in: ['posted', 'partially_returned'] }, type: { $ne: 'repair' }, createdAt: { $gte: from, $lte: to } } },
     { $group: {
         _id: null,
         revenue: { $sum: '$total' },
@@ -66,7 +66,7 @@ router.get('/reports/summary',guard('reports','read'),async(req,res,next)=>{try{
     { $group: { _id: null, total: { $sum: '$amount' } } }
   ]),
   Sale.aggregate([
-    { $match: { status: { $in: ['posted', 'partially_returned'] }, balance: { $gt: 0 } } },
+    { $match: { status: { $in: ['posted', 'partially_returned'] }, type: { $ne: 'repair' }, balance: { $gt: 0 } } },
     { $group: { _id: null, total: { $sum: '$balance' } } }
   ]),
   Purchase.aggregate([

@@ -35,9 +35,9 @@ router.get('/',(req,res,next)=>{
       refundsTodayData,
       refundsMonthData
     ] = await Promise.all([
-      // Today Sales & Cost: Only non-void sales
+      // Today Sales & Cost: Only non-void, non-repair sales
       Sale.aggregate([
-        { $match: { status: { $in: ['posted', 'partially_returned'] }, createdAt: { $gte: todayStart, $lte: todayEnd } } },
+        { $match: { status: { $in: ['posted', 'partially_returned'] }, type: { $ne: 'repair' }, createdAt: { $gte: todayStart, $lte: todayEnd } } },
         { $group: {
             _id: null,
             total: { $sum: '$total' },
@@ -52,9 +52,9 @@ router.get('/',(req,res,next)=>{
             count: { $sum: 1 }
         }}
       ]),
-      // Month Sales & Cost: Only non-void sales
+      // Month Sales & Cost: Only non-void, non-repair sales
       Sale.aggregate([
-        { $match: { status: { $in: ['posted', 'partially_returned'] }, createdAt: { $gte: monthStart, $lte: monthEnd } } },
+        { $match: { status: { $in: ['posted', 'partially_returned'] }, type: { $ne: 'repair' }, createdAt: { $gte: monthStart, $lte: monthEnd } } },
         { $group: {
             _id: null,
             total: { $sum: '$total' },
@@ -85,7 +85,7 @@ router.get('/',(req,res,next)=>{
       Product.find({ active: true, $expr: { $lte: ['$quantity', '$minStock'] } }).limit(6).select('name quantity minStock sku price'),
       PhoneUnit.countDocuments({ status: 'in_stock' }),
       RepairJob.countDocuments({ status: { $nin: ['delivered', 'cancelled'] } }),
-      Sale.find({ status: { $in: ['posted', 'partially_returned'] } }).populate('customer', 'name').sort({ createdAt: -1 }).limit(6).select('invoiceNo total paid balance status createdAt customer'),
+      Sale.find({ status: { $in: ['posted', 'partially_returned'] }, type: { $ne: 'repair' } }).populate('customer', 'name').sort({ createdAt: -1 }).limit(6).select('invoiceNo total paid balance status createdAt customer'),
       // Total Product Quantity & Inventory Worth
       Product.aggregate([
         { $match: { active: true } },
