@@ -116,11 +116,11 @@ router.get('/',(req,res,next)=>{
             totalReturnedCost: { $sum: { $sum: '$items.cost' } }
         }}
       ]),
-      // UK Accounts: latest customer accounts with outstanding balances
-      UkAccount.find().sort({ createdAt: -1 }).limit(10).select('name phone balance'),
-      // UK Accounts: total outstanding balance & count
+      // UK Accounts: latest sold-account records (customer, phone, account, amount)
+      UkAccount.find().sort({ createdAt: -1 }).limit(10).select('name phone account amount'),
+      // UK Accounts: total sales amount & record count
       UkAccount.aggregate([
-        { $group: { _id: null, total: { $sum: '$balance' }, count: { $sum: 1 } } }
+        { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }
       ])
     ]);
 
@@ -188,7 +188,7 @@ router.get('/',(req,res,next)=>{
       repairs: repairsPending,
       recent: recentInvoices,
       ukAccounts: {
-        totalBalance: ukAccountsAgg[0]?.total || 0,
+        totalAmount: ukAccountsAgg[0]?.total || 0,
         count: ukAccountsAgg[0]?.count || 0,
         list: ukAccountsList
       }
