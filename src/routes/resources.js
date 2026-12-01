@@ -1,14 +1,14 @@
 import {Router} from 'express';
-import {Product,PhoneUnit,Customer,Supplier,Purchase,Payment,Expense,StockMovement,RepairJob,AuditLog,UsedPhoneAcquisition,ReturnRecord,LedgerEntry,Account,CashSession,WarrantyClaim,Notification,Setting,Category,Sale,InstallmentPlan} from '../models/index.js';
+import {Product,PhoneUnit,Customer,Supplier,Purchase,Payment,Expense,StockMovement,RepairJob,AuditLog,UsedPhoneAcquisition,ReturnRecord,LedgerEntry,Account,CashSession,WarrantyClaim,Notification,Setting,Category,Sale,InstallmentPlan,UkAccount} from '../models/index.js';
 import {protect,allow} from '../middleware/auth.js';
 const router=Router(); router.use(protect);
-const resources={products:Product,phones:PhoneUnit,customers:Customer,suppliers:Supplier,purchases:Purchase,payments:Payment,expenses:Expense,stock:StockMovement,repairs:RepairJob,audit:AuditLog,'used-phones':UsedPhoneAcquisition,ledgers:LedgerEntry,accounts:Account,'cash-sessions':CashSession,warranty:WarrantyClaim,notifications:Notification,categories:Category,installments:InstallmentPlan};
+const resources={products:Product,phones:PhoneUnit,customers:Customer,suppliers:Supplier,purchases:Purchase,payments:Payment,expenses:Expense,stock:StockMovement,repairs:RepairJob,audit:AuditLog,'used-phones':UsedPhoneAcquisition,ledgers:LedgerEntry,accounts:Account,'cash-sessions':CashSession,warranty:WarrantyClaim,notifications:Notification,categories:Category,installments:InstallmentPlan,'uk-accounts':UkAccount};
 const roleAccess={
   manager:{read:['*'],create:['*'],update:['*'],delete:['*']},
   cashier:{
-    read:['products','phones','customers','sales','payments','repairs','returns','notifications','categories'],
-    create:['products','phones','sales','payments','customers','repairs','returns','categories'],
-    update:['products','phones','customers','repairs','notifications'],
+    read:['products','phones','customers','sales','payments','repairs','returns','notifications','categories','uk-accounts'],
+    create:['products','phones','sales','payments','customers','repairs','returns','categories','uk-accounts'],
+    update:['products','phones','customers','repairs','notifications','uk-accounts'],
     delete:['products','phones']
   },
   inventory:{
@@ -18,7 +18,7 @@ const roleAccess={
     delete:['products','phones']
   },
   accountant:{
-    read:['sales','purchases','customers','suppliers','payments','expenses','ledgers','accounts','cash-sessions','returns','reports','stock'],
+    read:['sales','purchases','customers','suppliers','payments','expenses','ledgers','accounts','cash-sessions','returns','reports','stock','uk-accounts'],
     create:['payments','expenses','ledgers','accounts'],
     update:['payments','expenses','accounts','cash-sessions'],
     delete:[]

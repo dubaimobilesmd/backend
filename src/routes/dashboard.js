@@ -1,6 +1,6 @@
 import {Router} from 'express';
 import {protect} from '../middleware/auth.js';
-import {Product,Sale,Customer,Supplier,Expense,PhoneUnit,RepairJob,Payment,ReturnRecord} from '../models/index.js';
+import {Product,Sale,Customer,Supplier,Expense,PhoneUnit,RepairJob,Payment,ReturnRecord,UkAccount} from '../models/index.js';
 
 const router=Router();
 router.use(protect);
@@ -33,7 +33,9 @@ router.get('/',(req,res,next)=>{
       productStockValuation,
       phoneStockValuation,
       refundsTodayData,
-      refundsMonthData
+      refundsMonthData,
+      ukAccountsList,
+      ukAccountsAgg
     ] = await Promise.all([
       // Today Sales & Cost: Only non-void, non-repair sales
       Sale.aggregate([
@@ -113,6 +115,12 @@ router.get('/',(req,res,next)=>{
             totalRefund: { $sum: '$refundAmount' },
             totalReturnedCost: { $sum: { $sum: '$items.cost' } }
         }}
+      ]),
+      // UK Accounts: latest customer accounts with outstanding balances
+      UkAccount.find().sort({ createdAt: -1 }).limit(10).select('name phone balance'),
+      // UK Accounts: total outstanding balance & count
+      UkAccount.aggregate([
+        { $group: { _id: null, total: { $sum: '$balance' }, count: { $sum: 1 } } }
       ])
     ]);
 
@@ -178,7 +186,12 @@ router.get('/',(req,res,next)=>{
       lowStock: lowStockList,
       phones: phonesInStock,
       repairs: repairsPending,
-      recent: recentInvoices
+      recent: recentInvoices,
+      ukAccounts: {
+        totalBalance: ukAccountsAgg[0]?.total || 0,
+        count: ukAccountsAgg[0]?.count || 0,
+        list: ukAccountsList
+      }
     });
   }catch(e){
     next(e);
